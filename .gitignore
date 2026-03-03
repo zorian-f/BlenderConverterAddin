@@ -1,0 +1,10 @@
+# User-specific config (Blender executable path)
+blender_pfad.txt
+
+# Environment / local paths
+.env
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
