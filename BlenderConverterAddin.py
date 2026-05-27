@@ -7,12 +7,26 @@ handlers = []
 
 CONFIG_FILE = os.path.join(os.path.dirname(os.path.realpath(__file__)), "blender_pfad.txt")
 
+def _resolve_blender(path):
+    """Normalize whatever the user picked into the actual Blender binary path.
+    On macOS, accepts either Blender.app or the inner Contents/MacOS/Blender."""
+    if not path:
+        return None
+    path = path.strip().rstrip('/')
+    if sys.platform == 'darwin' and path.lower().endswith('.app'):
+        path = os.path.join(path, 'Contents', 'MacOS', 'Blender')
+    return path
+
 def _is_valid_blender(path):
-    if not os.path.exists(path):
+    if not path or not os.path.exists(path):
         return False
     if sys.platform == 'darwin':
         return os.path.basename(path).lower() == 'blender'
     return path.lower().endswith('blender.exe')
+
+def _save_blender_path(path):
+    with open(CONFIG_FILE, 'w') as f:
+        f.write(path)
 
 def get_blender_path():
     if os.path.exists(CONFIG_FILE):
@@ -21,36 +35,63 @@ def get_blender_path():
         if _is_valid_blender(saved_path):
             return saved_path
 
+    # Step 1: auto-detect on macOS
     if sys.platform == 'darwin':
-        welcome = ("Willkommen beim Blender Konverter!\n\n"
-                   "Bitte wähle im nächsten Fenster die Blender-Programmdatei aus.\n\n"
-                   "Navigationspfad: /Applications/Blender.app/Contents/MacOS/Blender")
-        dlg_title = "Bitte wähle die Blender-Programmdatei aus"
-        dlg_filter = "Blender (*)"
-        err_msg = "Fehler: Du musst die Datei 'Blender' (ohne Endung) auswählen. Vorgang abgebrochen."
-    else:
-        welcome = ("Willkommen beim Blender Konverter!\n\n"
-                   "Bitte suche im nächsten Fenster nach der 'blender.exe'.")
-        dlg_title = "Bitte wähle deine blender.exe aus"
-        dlg_filter = "Blender Executable (blender.exe)"
-        err_msg = "Fehler: Du musst zwingend die Datei 'blender.exe' auswählen. Vorgang abgebrochen."
+        default_path = '/Applications/Blender.app/Contents/MacOS/Blender'
+        if _is_valid_blender(default_path):
+            _save_blender_path(default_path)
+            return default_path
 
-    ui.messageBox(welcome)
+        # Step 2: folder dialog to pick Blender.app (a .app is a directory on macOS)
+        ui.messageBox(
+            "Willkommen beim Blender Konverter!\n\n"
+            "Blender wurde nicht im Standardpfad gefunden.\n"
+            "Bitte wähle im nächsten Fenster den Ordner 'Blender.app' aus "
+            "(normalerweise in /Applications)."
+        )
+        folderDlg = ui.createFolderDialog()
+        folderDlg.title = "Bitte wähle 'Blender.app' aus"
+        if folderDlg.showDialog() == adsk.core.DialogResults.DialogOK:
+            resolved = _resolve_blender(folderDlg.folder)
+            if _is_valid_blender(resolved):
+                _save_blender_path(resolved)
+                ui.messageBox("Perfekt! Der Pfad wurde gespeichert. Das Tool startet jetzt.")
+                return resolved
 
+        # Step 3: manual path entry fallback
+        result, cancelled = ui.inputBox(
+            "Pfad konnte nicht automatisch ermittelt werden.\n\n"
+            "Bitte gib den vollständigen Pfad zur Blender-Programmdatei ein\n"
+            "(z. B. /Applications/Blender.app/Contents/MacOS/Blender):",
+            "Blender-Pfad eingeben",
+            "/Applications/Blender.app/Contents/MacOS/Blender"
+        )
+        if cancelled:
+            return None
+        resolved = _resolve_blender(result)
+        if _is_valid_blender(resolved):
+            _save_blender_path(resolved)
+            ui.messageBox("Perfekt! Der Pfad wurde gespeichert. Das Tool startet jetzt.")
+            return resolved
+        ui.messageBox("Fehler: Der eingegebene Pfad ist keine gültige Blender-Programmdatei. Vorgang abgebrochen.")
+        return None
+
+    # Windows: file picker for blender.exe
+    ui.messageBox(
+        "Willkommen beim Blender Konverter!\n\n"
+        "Bitte suche im nächsten Fenster nach der 'blender.exe'."
+    )
     fileDlg = ui.createFileDialog()
-    fileDlg.title = dlg_title
-    fileDlg.filter = dlg_filter
-
+    fileDlg.title = "Bitte wähle deine blender.exe aus"
+    fileDlg.filter = "Blender Executable (blender.exe)"
     if fileDlg.showOpen() == adsk.core.DialogResults.DialogOK:
         selected_path = fileDlg.filename
         if _is_valid_blender(selected_path):
-            with open(CONFIG_FILE, 'w') as f:
-                f.write(selected_path)
+            _save_blender_path(selected_path)
             ui.messageBox("Perfekt! Der Pfad wurde gespeichert. Das Tool startet jetzt.")
             return selected_path
-        else:
-            ui.messageBox(err_msg)
-            return None
+        ui.messageBox("Fehler: Du musst zwingend die Datei 'blender.exe' auswählen. Vorgang abgebrochen.")
+        return None
     return None
 
 def get_startupinfo():
